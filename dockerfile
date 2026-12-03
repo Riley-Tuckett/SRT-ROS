@@ -22,6 +22,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libncurses-dev \
     usbutils \
     ros-jazzy-joy \
+    ros-jazzy-micro-ros-agent \
     joystick \
     && rm -rf /var/lib/apt/lists/*
 
@@ -31,6 +32,13 @@ WORKDIR ${MICROROS_WS}
 
 # Copy source files
 COPY src/ ${MICROROS_WS}/src/
+
+# Build the rover package while the image is being built so container startup
+# does not need an internet connection or a second network interface.
+RUN . /opt/ros/jazzy/setup.sh \
+    && rosdep update \
+    && rosdep install --from-paths src --ignore-src -y \
+    && colcon build --parallel-workers 2 --cmake-args -DCMAKE_BUILD_TYPE=Release
 
 # Copy entrypoint script
 COPY entrypoint.sh /ros/entrypoint.sh

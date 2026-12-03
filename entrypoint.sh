@@ -5,10 +5,8 @@ set -euo pipefail
 
 # Environment variables
 ROS_DISTRO="${ROS_DISTRO:-jazzy}"
-MICRO_ROS_BRANCH="${MICRO_ROS_BRANCH:-$ROS_DISTRO}"
 WORKSPACE_DIR="${WORKSPACE_DIR:-$(pwd)}"
 MICRO_ROS_PORT="${MICRO_ROS_PORT:-8888}"
-PARALLEL_JOBS="${PARALLEL_JOBS:-2}"
 LAUNCH_MODE="${LAUNCH_MODE:-integrated}"
 
 
@@ -66,87 +64,30 @@ check_ros_package() {
     fi
 }
 
-# Setup micro-ROS agent
+# Verify the image contains the pre-built micro-ROS agent and rover workspace.
 setup_micro_ros_agent() {
-    log_step "Setting up micro-ROS agent..."
-    
+    log_step "Verifying micro-ROS agent installation..."
+
     cd "$WORKSPACE_DIR" || error_exit "Failed to change to workspace directory: $WORKSPACE_DIR"
 
-    # Clone micro-ROS setup repository if needed
-    if [ ! -d "src/micro_ros_setup" ]; then
-        log_info "Cloning micro_ros_setup repository (branch: $MICRO_ROS_BRANCH)..."
-        mkdir -p src
-        if ! git clone -b "$MICRO_ROS_BRANCH" https://github.com/micro-ROS/micro_ros_setup.git src/micro_ros_setup; then
-            error_exit "Failed to clone micro_ros_setup repository"
-        fi
-        log_info "Repository cloned successfully"
-    else
-        log_info "micro_ros_setup repository already exists"
-    fi
-
-    # Source ROS setup
     log_info "Sourcing ROS $ROS_DISTRO setup..."
     if [ ! -f "/opt/ros/$ROS_DISTRO/setup.bash" ]; then
         error_exit "ROS $ROS_DISTRO setup file not found"
     fi
-    # Remove flag check for unbound variables
     set +u
     source "/opt/ros/$ROS_DISTRO/setup.bash"
-    # Re-enable flag check for unbound variables
     set -u
 
-    # Update rosdep
-    log_info "Updating rosdep..."
-    rosdep update 2>&1 | grep -v "Warning" || true
-
-    # Install dependencies
-    log_info "Installing dependencies from workspace..."
-    rosdep install --from-paths src --ignore-src -y 2>&1 || true
-
-    # Build workspace if not already built
     if [ ! -f "install/local_setup.bash" ]; then
-        log_info "Building workspace with $PARALLEL_JOBS parallel workers..."
-        if ! colcon build --parallel-workers "$PARALLEL_JOBS" --cmake-args -DCMAKE_BUILD_TYPE=Release 2>&1; then
-            error_exit "Workspace build failed."
-        fi
-        # Build custom package
-        log_info "Building rover_control package"
-        if ! colcon build --parallel-workers "$PARALLEL_JOBS" --packages-select rover_control 2>&1; then
-            error_exit "rover_control package build failed."
-        fi
-        log_info "Workspace built successfully"
-    else
-        log_info "Workspace already built"
+        error_exit "Pre-built workspace not found in the image"
     fi
 
-    # Source workspace
     log_info "Sourcing workspace setup..."
-    if [ ! -f "install/local_setup.bash" ]; then
-        error_exit "Workspace setup file not found after build"
-    fi
     set +u
     source install/local_setup.bash
     set -u
     log_info "Workspace sourced successfully"
 
-    # Create micro-ROS agent workspace if needed
-    if [ ! -d "src/uros" ]; then
-        log_info "Creating micro-ROS agent workspace..."
-        set +u
-        ros2 run micro_ros_setup create_agent_ws.sh 2>&1 || error_exit "Failed to create agent workspace"
-        
-        log_info "Building micro-ROS agent..."
-        ros2 run micro_ros_setup build_agent.sh 2>&1 || error_exit "Failed to build agent"
-        
-        # Re-source after build
-        log_info "Re-sourcing workspace after agent build..."
-        source install/local_setup.bash
-        set -u
-    else
-        log_info "Micro-ROS agent already built"
-    fi
-
-    # Verify installation
     if check_ros_package "micro_ros_agent"; then
         log_info "✓ micro_ros_agent package verified"
     else
